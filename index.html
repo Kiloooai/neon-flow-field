@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Flow Field</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #000;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+            color: #0ff;
+            text-shadow: 0 0 5px #0ff;
+            cursor: crosshair;
+        }
+        canvas { display: block; }
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            border: 1px solid rgba(0,255,255,0.3);
+            backdrop-filter: blur(5px);
+            z-index: 100;
+            user-select: none;
+            width: 220px;
+        }
+        .controls h2 {
+            margin-bottom: 12px;
+            font-size: 16px;
+            color: #f0f;
+            text-shadow: 0 0 10px #f0f;
+        }
+        .control-group {
+            margin-bottom: 10px;
+        }
+        .control-group label {
+            display: block;
+            font-size: 10px;
+            color: #ff0;
+            margin-bottom: 4px;
+        }
+        input[type="range"] {
+            width: 100%;
+            accent-color: #0ff;
+        }
+        .value-display {
+            float: right;
+            color: #fff;
+            font-weight: bold;
+            font-size: 11px;
+        }
+        .buttons {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+        }
+        button {
+            flex: 1;
+            padding: 8px;
+            background: transparent;
+            border: 1px solid #0ff;
+            color: #0ff;
+            border-radius: 5px;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 11px;
+            transition: all 0.2s;
+        }
+        button:hover {
+            background: rgba(0,255,255,0.1);
+            box-shadow: 0 0 10px rgba(0,255,255,0.3);
+        }
+        .stats {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: #0f0;
+            text-shadow: 0 0 8px #0f0;
+            font-size: 12px;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(0,255,0,0.3);
+        }
+        .instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #888;
+            font-size: 12px;
+            text-align: center;
+            max-width: 500px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <h2>🌊 NEON FLOW FIELD</h2>
+
+        <div class="control-group">
+            <label>Particle Count <span class="value-display" id="countVal">300</span></label>
+            <input type="range" id="particleCount" min="50" max="800" value="300">
+        </div>
+
+        <div class="control-group">
+            <label>Flow Speed <span class="value-display" id="speedVal">2.0</span></label>
+            <input type="range" id="speed" min="0.5" max="6" step="0.1" value="2">
+        </div>
+
+        <div class="control-group">
+            <label>Noise Scale <span class="value-display" id="scaleVal">150</span></label>
+            <input type="range" id="scale" min="50" max="500" value="150">
+        </div>
+
+        <div class="control-group">
+            <label>Time Scale <span class="value-display" id="timeSpeedVal">0.5</span></label>
+            <input type="range" id="timeSpeed" min="0.1" max="2" step="0.1" value="0.5">
+        </div>
+
+        <div class="control-group">
+            <label>Trail Fade <span class="value-display" id="fadeVal">0.05</span></label>
+            <input type="range" id="fade" min="0.01" max="0.2" step="0.01" value="0.05">
+        </div>
+
+        <div class="control-group">
+            <label>Color Cycle <span class="value-display" id="colorSpeedVal">1.0</span></label>
+            <input type="range" id="colorSpeed" min="0" max="3" step="0.1" value="1">
+        </div>
+
+        <div class="buttons">
+            <button id="clearBtn">Clear</button>
+            <button id="randomBtn">Randomize</button>
+        </div>
+    </div>
+
+    <div class="stats">
+        <div>Particles: <span id="particleNum">0</span></div>
+        <div>FPS: <span id="fps">60</span></div>
+    </div>
+
+    <div class="instructions">
+        Watch particles follow a shifting vector field • Click to add more • Adjust sliders to change flow behavior • Randomize for new patterns
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Controls
+        const countSlider = document.getElementById('particleCount');
+        const speedSlider = document.getElementById('speed');
+        const scaleSlider = document.getElementById('scale');
+        const timeSpeedSlider = document.getElementById('timeSpeed');
+        const fadeSlider = document.getElementById('fade');
+        const colorSpeedSlider = document.getElementById('colorSpeed');
+        const clearBtn = document.getElementById('clearBtn');
+        const randomBtn = document.getElementById('randomBtn');
+
+        let width, height;
+        let particles = [];
+        let time = 0;
+        let hueCycle = 0;
+        let lastTime = 0;
+        let frameCount = 0;
+        let lastFpsTime = 0;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        function getFieldAngle(x, y, t) {
+            const scale = parseFloat(scaleSlider.value);
+            // Combine sinusoids to create a varying flow field
+            const a1 = Math.sin(x / scale + t);
+            const a2 = Math.cos(y / scale + t * 0.5);
+            const a3 = Math.sin((x + y) / scale * 0.5 + t * 0.3);
+            return (a1 + a2 + a3) * Math.PI; // range roughly -3π..3π
+        }
+
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+
+            reset() {
+                this.x = Math.random() * width;
+                this.y = Math.random() * height;
+                this.vx = 0;
+                this.vy = 0;
+                this.age = 0;
+                this.lifespan = 1000 + Math.random() * 2000; // optional, but we can recycle
+            }
+
+            update(speed, fade) {
+                const angle = getFieldAngle(this.x, this.y, time);
+                const vx = Math.cos(angle) * speed;
+                const vy = Math.sin(angle) * speed;
+
+                this.vx = vx;
+                this.vy = vy;
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Wrap toroidally
+                if (this.x < 0) this.x += width;
+                if (this.x >= width) this.x -= width;
+                if (this.y < 0) this.y += height;
+                if (this.y >= height) this.y -= height;
+
+                this.age++;
+                // Optional: respawn if too old? Not needed; we keep them.
+            }
+
+            draw(ctx, globalHue) {
+                // Color based on movement direction (angle)
+                const angle = Math.atan2(this.vy, this.vx);
+                const hue = ((angle + Math.PI) / (2 * Math.PI) * 360 + globalHue) % 360;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, 2, 0, Math.PI*2);
+                ctx.fillStyle = `hsl(${hue}, 100%, 60%)`;
+                ctx.shadowBlur = 8;
+                ctx.shadowColor = ctx.fillStyle;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+        }
+
+        function adjustParticleCount(target) {
+            const current = particles.length;
+            if (target > current) {
+                for (let i = 0; i < target - current; i++) {
+                    particles.push(new Particle());
+                }
+            } else if (target < current) {
+                particles.splice(target);
+            }
+        }
+
+        function animate(timestamp) {
+            const delta = timestamp - lastTime || 16;
+            lastTime = timestamp;
+
+            frameCount++;
+            if (timestamp - lastFpsTime >= 1000) {
+                document.getElementById('fps').textContent = frameCount;
+                frameCount = 0;
+                lastFpsTime = timestamp;
+            }
+
+            // Fade background
+            const fade = parseFloat(fadeSlider.value);
+            ctx.fillStyle = `rgba(0, 0, 0, ${fade})`;
+            ctx.fillRect(0, 0, width, height);
+
+            // Update global time
+            const timeScale = parseFloat(timeSpeedSlider.value);
+            time += delta * 0.001 * timeScale;
+
+            // Update hue cycle for color shifting
+            const colorSpeed = parseFloat(colorSpeedSlider.value);
+            hueCycle = (hueCycle + colorSpeed * delta * 0.01) % 360;
+
+            // Update and draw particles
+            const speed = parseFloat(speedSlider.value);
+            particles.forEach(p => {
+                p.update(speed, fade);
+                p.draw(ctx, hueCycle);
+            });
+
+            document.getElementById('particleNum').textContent = particles.length;
+
+            requestAnimationFrame(animate);
+        }
+
+        // Interactions
+        function addParticlesAt(x, y, count) {
+            for (let i = 0; i < count; i++) {
+                const p = new Particle();
+                p.x = x + (Math.random() - 0.5) * 20;
+                p.y = y + (Math.random() - 0.5) * 20;
+                particles.push(p);
+            }
+            // Adjust slider to reflect new count? Not needed; we'll clamp later.
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            addParticlesAt(e.clientX, e.clientY, 5);
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            if (e.buttons === 1) {
+                addParticlesAt(e.clientX, e.clientY, 1);
+            }
+        });
+
+        // UI updates
+        function updateDisplays() {
+            document.getElementById('countVal').textContent = countSlider.value;
+            document.getElementById('speedVal').textContent = speedSlider.value;
+            document.getElementById('scaleVal').textContent = scaleSlider.value;
+            document.getElementById('timeSpeedVal').textContent = timeSpeedSlider.value;
+            document.getElementById('fadeVal').textContent = fadeSlider.value;
+            document.getElementById('colorSpeedVal').textContent = colorSpeedSlider.value;
+        }
+
+        const sliders = [countSlider, speedSlider, scaleSlider, timeSpeedSlider, fadeSlider, colorSpeedSlider];
+        sliders.forEach(s => s.addEventListener('input', () => {
+            updateDisplays();
+            // Particle count needs immediate adjustment
+            adjustParticleCount(parseInt(countSlider.value));
+        }));
+
+        clearBtn.addEventListener('click', () => {
+            particles = [];
+        });
+
+        randomBtn.addEventListener('click', () => {
+            countSlider.value = Math.floor(50 + Math.random() * 750);
+            speedSlider.value = (0.5 + Math.random() * 5.5).toFixed(1);
+            scaleSlider.value = Math.floor(50 + Math.random() * 450);
+            timeSpeedSlider.value = (0.1 + Math.random() * 1.9).toFixed(1);
+            fadeSlider.value = (0.01 + Math.random() * 0.19).toFixed(2);
+            colorSpeedSlider.value = (Math.random() * 3).toFixed(1);
+            updateDisplays();
+            adjustParticleCount(parseInt(countSlider.value));
+        });
+
+        // Init
+        adjustParticleCount(parseInt(countSlider.value));
+        updateDisplays();
+        animate(0);
+    </script>
+</body>
+</html>
